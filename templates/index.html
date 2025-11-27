@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Cipher Classifier & Encryptor/Decryptor</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f7f6; color: #333; padding: 20px; }
+        .container { max-width: 900px; margin: 0 auto; background: #fff; padding: 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1); }
+        h1 { color: #007bff; text-align: center; margin-bottom: 25px; }
+        .form-group { margin-bottom: 20px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        textarea, input[type="text"] { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+        .radio-group label { display: inline-block; margin-right: 15px; font-weight: normal; }
+        .btn-primary { background-color: #007bff; color: white; padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; font-size: 16px; width: 100%; }
+        .result-box { background-color: #e9ecef; border: 1px solid #dee2e6; padding: 15px; border-radius: 4px; margin-top: 20px; }
+        .prediction-header { background-color: #28a745; color: white; padding: 10px; border-radius: 4px; margin-bottom: 15px; text-align: center; }
+        .feature-table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        .feature-table th, .feature-table td { border: 1px solid #dee2e6; padding: 8px; text-align: left; }
+        .feature-table th { background-color: #f8f9fa; }
+        .copy-btn { float: right; margin-left: 10px; padding: 5px 10px; background-color: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        .error { color: #dc3545; background-color: #f8d7da; border: 1px solid #f5c6cb; padding: 10px; border-radius: 4px; margin-bottom: 15px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Cipher Classification & Encryption Tool</h1>
+
+    {% if error_message %}
+        <div class="error">{{ error_message }}</div>
+    {% endif %}
+
+    <form method="POST">
+        
+        <div class="form-group">
+            <label for="text_input">Input Text (Plaintext or Ciphertext):</label>
+            <textarea id="text_input" name="text_input" rows="4" required>{{ user_input }}</textarea>
+        </div>
+
+        <div class="form-group radio-group">
+            <label>Operation:</label>
+            <label>
+                <input type="radio" name="operation" value="encrypt" onchange="updateKeyLabel()" {% if operation == 'encrypt' %}checked{% endif %} required> Encrypt (Predict Cipher)
+            </label>
+            <label>
+                <input type="radio" name="operation" value="decrypt" onchange="updateKeyLabel()" {% if operation == 'decrypt' %}checked{% endif %}> Decrypt (Requires Key/Shift)
+            </label>
+        </div>
+
+        <div class="form-group">
+            <label for="key_input" id="key_label">Key/Shift:</label>
+            <input type="text" id="key_input" name="key_input" value="{{ key_input }}" placeholder="e.g., 3 for Caesar, KEY for Vigenere/Playfair" required>
+            <small id="key_help_text" style="color:#6c757d;"></small>
+        </div>
+
+        <button type="submit" class="btn-primary">Predict & Process</button>
+    </form>
+
+    {% if prediction %}
+    <div class="result-box">
+        <div class="prediction-header">
+            {% if operation == 'encrypt' %}
+                <h2>Predicted Cipher: {{ prediction.upper() }}</h2>
+            {% else %}
+                <h2>Prediction: {{ prediction.upper() }} (Used for Decryption)</h2>
+            {% endif %}
+        </div>
+
+        <h4>Model Confidence:</h4>
+        <p>
+            {% for cipher, score in confidence_scores.items() %}
+                <strong>{{ cipher }}:</strong> {{ score }} &nbsp;&nbsp;
+            {% endfor %}
+        </p>
+        
+        <hr>
+
+        <h4>Sanitized Text Feedback:</h4>
+        <p>
+            {% if feature_summary['Sanitized Text'] %}
+                Text used for Vigenere/Playfair operations: <strong>{{ feature_summary['Sanitized Text'] }}</strong>
+            {% else %}
+                <span style="color:red;">Input text is empty or contains no letters.</span>
+            {% endif %}
+        </p>
+
+        <hr>
+
+        <h4>{{ 'Encrypted Result' if operation == 'encrypt' else 'Decrypted Result' }}:</h4>
+        <p id="final_result" style="word-break: break-all;">
+            {{ result_text or '...' }}
+            <button class="copy-btn" onclick="copyResult('final_result', this)">Copy</button>
+        </p>
+
+        <hr>
+
+        <h4>Extracted Numeric Features:</h4>
+        <table class="feature-table">
+            <thead>
+                <tr>
+                    <th>Feature</th>
+                    <th>Value</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for feature, value in feature_summary.items() %}
+                    {% if feature != 'Sanitized Text' %}
+                    <tr>
+                        <td>{{ feature }}</td>
+                        <td>{{ value }}</td>
+                    </tr>
+                    {% endif %}
+                {% endfor %}
+            </tbody>
+        </table>
+
+    </div>
+    {% endif %}
+
+</div>
+
+<script>
+    function copyResult(elementId, button) {
+        const resultParagraph = document.getElementById(elementId);
+        // Clone the content excluding the button
+        const tempText = resultParagraph.cloneNode(true);
+        tempText.removeChild(tempText.querySelector('.copy-btn'));
+        const text = tempText.textContent.trim();
+
+        navigator.clipboard.writeText(text).then(() => {
+            button.textContent = 'Copied!';
+            setTimeout(() => {
+                button.textContent = 'Copy';
+            }, 2000);
+        }).catch(err => {
+            console.error('Could not copy text: ', err);
+            alert('Failed to copy text.');
+        });
+    }
+
+    // Feature #7: Update Key Label and Help Text dynamically
+    function updateKeyLabel() {
+        const operation = document.querySelector('input[name="operation"]:checked').value;
+        const keyLabel = document.getElementById('key_label');
+        const keyHelp = document.getElementById('key_help_text');
+        
+        if (operation === 'encrypt') {
+            keyLabel.textContent = "Key/Shift:";
+            keyHelp.innerHTML = "Enter a **key/shift**. The model predicts the cipher (Caesar, Vigenere, or Playfair) and uses this key for encryption.";
+        } else {
+            keyLabel.textContent = "Key/Shift:";
+            keyHelp.innerHTML = "Enter the **correct key/shift** for decryption. The model will still predict the cipher type based on the text.";
+        }
+    }
+    
+    // Initial call to set the correct label on load
+    document.addEventListener('DOMContentLoaded', updateKeyLabel);
+
+</script>
+
+</body>
+</html>
